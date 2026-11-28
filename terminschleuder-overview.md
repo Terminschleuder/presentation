@@ -479,7 +479,8 @@ public landing/legal pages and the complete read-only event discovery experience
   and provenance**, lazy-loaded **Leaflet maps**, and **geolocation**.
 - **Same-origin default (`window.location.origin`)**: behind Caddy, one GHCR image works
   out of the box on both `terminschleuder.de` (prod) and `terminschleuder.online` (testing)
-  — still overridable in Settings (`localStorage`) for local development.
+  — automatically displaying a red testing banner on `(www.)terminschleuder.online` and
+  staying overridable in Settings (`localStorage`) for local development.
 - Generates its types from the backend's OpenAPI schema; read-only (never writes).
 
 ---
