@@ -469,7 +469,7 @@ The API documents itself with `drf-spectacular`:
 The **official public React + TypeScript SPA** for terminschleuder — serving both the
 public landing/legal pages and the complete read-only event discovery experience.
 
-- **Stack**: Vite · React 19 · TypeScript · TanStack Query · Tailwind CSS · react-leaflet ·
+- **Stack**: Vite · React 19 · TypeScript · TanStack Query · Tailwind CSS (tristate Light/Dark/Auto) · react-leaflet ·
   zod · Vitest + React Testing Library + MSW.
 - **Public & legal pages**: project homepage / overview (`/` and `/about`), **Imprint /
   Impressum** (`/imprint`), and **Privacy Policy / Datenschutzerklärung** (`/privacy`).
