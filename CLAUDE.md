@@ -6,10 +6,13 @@ This folder holds the **terminschleuder architecture & domain walkthrough** deck
 ## Keep it in sync
 
 The deck is a **derived artifact** — it summarizes the `backend/` (architecture,
-data model, ingestion, geospatial/city-finding, auth, API surface) and the `frontend/`
-(demo client stack & behavior).
+data model, ingestion, geospatial/city-finding, auth, API surface), the `frontend/`
+(official web frontend stack, public/legal pages, same-origin behavior), the `extractor/`
+(LLM ingestion worker), and `deployment/` (Docker Compose + Caddy server stack for
+`terminschleuder.de` prod and `terminschleuder.online` testing).
 
-**Any meaningful change in `../backend/` or `../frontend/` requires updating this folder too.**
+**Any meaningful change in `../backend/`, `../frontend/`, `../extractor/`, or
+`../deployment/` requires updating this folder too.**
 
 Concretely, when you change any of the following, edit `terminschleuder-overview.md`
 (and README if structure changes) to match:
@@ -17,8 +20,8 @@ Concretely, when you change any of the following, edit `terminschleuder-overview
 - **`backend/docs/`** — architecture.md, data-model.md, api-reference.md, authentication.md,
   geospatial.md, admin.md, user-manual.md. The deck mirrors these; a doc change that would
   matter to a first-time audience needs a matching slide edit.
-- **Routing** (`backend/config/urls.py`) — admin mount point, public landing, `/media/`,
-  API prefix (the "URL routing" slide).
+- **Routing** (`backend/config/urls.py`, `deployment/Caddyfile`) — single-domain Caddy
+  path routing (`/api/*`, `/admin/*`, `/media/*`, `/static/*` → backend; `/*` → frontend).
 - **Domain model** (`backend/events/models.py`, `accounts/models.py`,
   `locations/models.py`) — new/renamed entities, fields, choices, lifecycle states, the
   Event/EventObservation trust boundary, provenance fields (the glossary, ERD, Event, and
@@ -32,10 +35,12 @@ Concretely, when you change any of the following, edit `terminschleuder-overview
   (the public API surface and self-describing-API slides).
 - **City / demo data** — `locations/data/european_cities_50k.json` (city count, tiers,
   filtering rules), `seed_cities`, `seed_demo` (the "where the data comes from" slides).
-- **Demo client** (`frontend/`) — stack, what it demonstrates, the in-UI API-base
-  configuration / one-image-any-backend story (the demo client slide).
-- **Deployment** — `Dockerfile`, `Dockerfile.db`, `docker-compose.yml`, `start.sh`,
-  management commands, the no-`down -v` rule (the deployment slide).
+- **Frontend** (`frontend/`) — official web frontend (never call it "demo"): stack,
+  public/legal pages (`Home`, `Imprint`, `Privacy`), same-origin default API URL
+  (`window.location.origin`), one-image-any-environment story.
+- **Deployment** (`deployment/`) — `docker-compose.yml`, `Caddyfile`, `.env.example`,
+  `deploy.sh`, `--profile extractor`, two dedicated servers (`terminschleuder.de` prod /
+  `terminschleuder.online` testing), GHCR images, and the no-`down -v` rule.
 
 ## Rules of thumb
 
