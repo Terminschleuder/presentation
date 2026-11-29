@@ -44,8 +44,8 @@ straight from the [Releases page](../../releases) without opening CI.
 - **How city finding works** (`?near_city=` → centroid → `ST_DWithin` → distance-annotated)
 - Proximity search correctness & performance; `near_city` vs `city`
 - Authentication (JWT / API key / session → one User) & authorization/ownership
-- The public read-only API surface; self-describing OpenAPI 3; the demo client
-- URL routing, deployment & operations; how to explore it yourself
+- The public read-only API surface; self-describing OpenAPI 3; the official React frontend (including landing, imprint, and privacy pages)
+- Single-domain Caddy URL routing, Docker Compose deployment (`Terminschleuder/deployment`, `.de` prod / `.online` testing), and operations
 
 > Tip: the `<!-- ... -->` comments at the top of some slides are speaker notes.
 

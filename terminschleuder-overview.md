@@ -70,26 +70,26 @@ data model and every API surface.
 
 ```mermaid
 flowchart LR
-    subgraph Clients
-        DC["Demo client\n(React SPA, read-only)"]
-        EXT["Extractor\n(service account)"]
-        OP["Operator\n(backoffice)"]
-    end
-    subgraph Compose["docker compose"]
-        WEB["web — Django + DRF\nGDAL/GEOS/PROJ bundled\nrunserver (dev) / gunicorn (prod)"]
+    Internet["Browser / API clients"] -->|HTTPS :443| CADDY
+    subgraph Compose["deployment — docker compose"]
+        CADDY["caddy — Reverse proxy\nautomatic Let's Encrypt TLS\nDOMAIN from .env"]
+        FE["frontend — React SPA\nnginx :8080\nhome, discovery, imprint, privacy"]
+        WEB["backend — Django + DRF\nGDAL/GEOS/PROJ bundled\ngunicorn :8000"]
         DB[("db — PostgreSQL 18 + PostGIS\npgdata volume")]
         MED[("media volume\n(event hero images)")]
+        EXT["extractor (optional profile)\nLLM worker + state volume"]
+        CADDY -->|"/*"| FE
+        CADDY -->|"/api/* /admin/* /media/* /static/*"| WEB
         WEB -->|postgis :5432| DB
         WEB -.->|/app/media| MED
+        EXT -->|HTTPS /api/ingestion/*| CADDY
     end
-    DC -->|GET /api/*| WEB
-    EXT -->|Api-Key /api/ingestion/*| WEB
-    OP -->|session /admin/| WEB
 ```
 
-- **web** — the Django app; all dev, tests, and prod run **inside the container**.
-- **db** — PostgreSQL 18 with the PostGIS extension; `pgdata` volume persists data.
-- **media volume** — persists generated hero images at `/app/media`, served at `/media/`.
+- **caddy** — single-domain HTTPS entry point (`terminschleuder.de` prod, `terminschleuder.online` testing).
+- **frontend** — official React SPA serving public pages (`/` home, discovery views, imprint, privacy).
+- **backend + db** — Django + PostGIS system of record; `pgdata` and `media` volumes persist state.
+- **extractor** — optional Compose profile (`--profile extractor`) submitting pending observations.
 
 ---
 
@@ -455,7 +455,7 @@ The API documents itself with `drf-spectacular`:
 | `GET /api/schema/swagger-ui/` | interactive Swagger UI |
 | `GET /api/schema/redoc/` | ReDoc docs |
 
-- External clients (the demo) **generate their TypeScript types from this schema** as a
+- External clients (including the frontend) **generate their TypeScript types from this schema** as a
   single source of truth (`npm run gen:types`).
 - Export a committed artifact:
   `docker compose exec web python manage.py spectacular --file openapi.yaml --validate`
@@ -464,83 +464,80 @@ The API documents itself with `drf-spectacular`:
 
 ---
 
-# The demo client (frontend)
+# The frontend
 
-A **read-only React + TypeScript SPA** that demonstrates **everything an unauthenticated
-client can do** — a reference customer site.
+The **official public React + TypeScript SPA** for terminschleuder — serving both the
+public landing/legal pages and the complete read-only event discovery experience.
 
-- **Stack**: Vite 6 · React 19 · TypeScript · TanStack Query · Tailwind CSS · react-leaflet ·
+- **Stack**: Vite · React 19 · TypeScript · TanStack Query · Tailwind CSS (tristate Light/Dark/Auto) · react-leaflet ·
   zod · Vitest + React Testing Library + MSW.
-- City catalog + search, proximity **by city** and **by coordinates** (`near_city` vs
-  `lat/lon`), event-type / attendance / org / date filters, ordering, pagination,
-  organizations + their events, venues, categories, **event detail with hero images and
-  provenance**, an **interactive Leaflet map**, and **geolocation**.
-- **Defaults to the public backend** (`https://terminschleuder.online`) and renders data
-  on first load with **no onboarding prompt**; the API base URL is **adjustable in the UI**
-  (Settings), persisted to `localStorage` → **one image runs against any backend, no
-  rebuild to retarget.**
-- Generates its types from the backend's OpenAPI schema.
-- A **completely distinct project** from `backend` (own folder, own repo). It only **reads**
-  the API; it never authenticates or writes.
+- **Public & legal pages**: project homepage / overview (`/` and `/about`, with direct
+  links to Events, Cities, API docs, and Backend / Admin `/admin/`), **Imprint /
+  Impressum** (`/imprint`), and **Privacy Policy / Datenschutzerklärung** (`/privacy`).
+- **Discovery**: city catalog + search, proximity **by city** and **by coordinates**
+  (`near_city` vs `lat/lon`), event-type / attendance / org / date filters, ordering,
+  pagination, organizations + events, venues, categories, **event detail with hero images
+  and provenance**, lazy-loaded **Leaflet maps**, and **geolocation**.
+- **Same-origin default (`window.location.origin`)**: behind Caddy, one GHCR image works
+  out of the box on both `terminschleuder.de` (prod) and `terminschleuder.online` (testing)
+  — automatically displaying a red testing banner on `(www.)terminschleuder.online` and
+  staying overridable in Settings (`localStorage`) for local development.
+- Generates its types from the backend's OpenAPI schema; read-only (never writes).
 
 ---
 
-# URL routing (how the pieces are exposed)
+# URL routing (single-domain Caddy proxy)
 
 ```mermaid
 flowchart LR
-    R["Request"] --> P{"path prefix?"}
-    P -->|"/api/auth/"| Auth["accounts"]
-    P -->|"/api/ingestion/"| Ing["ingestion surface"]
-    P -->|"/api/"| API["events + locations (DRF)"]
-    P -->|"/api/schema/"| Schema["OpenAPI + Swagger/ReDoc"]
-    P -->|"/media/"| Media["hero images (when SERVE_MEDIA=True, the default)"]
-    P -->|"/admin/"| Back["terminschleuder_admin (anon → /admin/login/)"]
-    P -->|"/"| Landing["public marketing page (no auth)"]
-    P -->|"/anything else"| Nf["404"]
+    R["HTTPS Request\n(DOMAIN)"] --> C{"Caddy path match"}
+    C -->|"/api/auth/"| Auth["backend: accounts"]
+    C -->|"/api/ingestion/"| Ing["backend: ingestion surface"]
+    C -->|"/api/"| API["backend: events + locations (DRF)"]
+    C -->|"/api/schema/"| Schema["backend: OpenAPI + Swagger/ReDoc"]
+    C -->|"/media/ & /static/"| Media["backend: hero media & WhiteNoise"]
+    C -->|"/admin/"| Back["backend: terminschleuder_admin (anon → /admin/login/)"]
+    C -->|"/* (everything else)"| FE["frontend SPA (/, /about, /events, /cities, /imprint, /privacy)"]
 ```
 
-- The admin's built-in catch-all is **confined to `/admin/...`** — it cannot shadow
-  `/api/...` or `/media/...` (served above it under `DEBUG`).
-- `/` is a public marketing landing page (no auth, no catch-all) → unknown paths **404**
-  instead of redirecting to login.
-- The demo client only ever calls `/api/...` — it never touches `/`, `/admin/`, or `/media/`.
+- `www.${DOMAIN}` permanently redirects (301) to `https://${DOMAIN}`.
+- Caddy forwards `X-Forwarded-Proto: https` and `Host`; Django enables
+  `SECURE_PROXY_SSL_HEADER` + `USE_X_FORWARDED_HOST` so absolute URLs emit `https://`.
+- The backend does **not** serve `/` — hitting `/` on the backend directly returns **404**
+  (the admin catch-all stays confined to `/admin/...`). All public pages live in `frontend`.
 
 ---
 
 # Deployment & operations
 
 ```bash
-./start.sh                                            # thin `docker compose up` wrapper
-docker compose exec web python manage.py createsuperuser   # first staff login
-docker compose exec web python manage.py bootstrap       # idempotent prod provisioning
-docker compose exec web python manage.py seed_cities      # powers ?near_city= (one-time)
-docker compose exec web python manage.py seed_demo        # coherent sample data
+# On the remote server (only Terminschleuder/deployment is cloned):
+cp .env.example .env             # set DOMAIN (terminschleuder.de or .online) + secrets
+./deploy.sh                      # docker compose pull && docker compose up -d
+./deploy.sh --with-extractor     # enable extractor profile after minting API key in /admin/
 ```
 
-- **Dev**: `runserver` with source bind-mounted for hot reload; `.env`/compose set `DEBUG=True`.
-- **Prod**: image's default `CMD` is `gunicorn`; deploy = **pull the image** from
-  `ghcr.io/terminschleuder/{backend,backend-db,frontend,extractor}`. All images run
-  **non-root** (backend & extractor uid 1001; frontend is unprivileged nginx on `:8080`).
-- **DB image pin**: `backend-db` is built `FROM postgres:18` — a **deliberate major
-  pin** (not auto-updated); pin it by release version in prod, since a Postgres major
-  bump is a breaking data change requiring the dump/restore runbook in the backend
-  README ("PostgreSQL major upgrades").
-- **Self-bootstrapping container**: the backend image's `ENTRYPOINT` waits for the DB,
-  migrates, then runs the idempotent `bootstrap` (operator superuser from
-  `DJANGO_SUPERUSER_*` env, the `ingestion` group, the city gazetteer — **never** demo
-  data, **never** overwriting an existing superuser) — so a fresh DB volume is usable on
-  first boot, no exec needed. **WhiteNoise** serves static files (admin CSS/JS) and
-  `SERVE_MEDIA=True` serves hero images, so **no reverse proxy is required**.
-- **Release flow**: each repo follows a `develop` → `main` cycle. CI builds & tests on
-  every push/PR; every commit that lands on `main` cuts a **CalVer release**
-  (`YYYY.MINOR.0`, git tag `vYYYY.MINOR.0`), building and publishing the image to the
-  GitHub Container Registry tagged `<release-version>`/`latest`/`sha-<short>` and
-  creating the GitHub Release last. `main` is branch-protected.
-- **Never** `docker compose down -v` — that wipes the seeded 2131-city gazetteer and the
-  media volume. Use `down` (no `-v`).
-- Tests run inside the container against real PostGIS and real auth:
-  `docker compose run --rm web python -m pytest -q`.
+- **Two dedicated servers, one `deployment` repo**: `.env` sets `DOMAIN` —
+  **`terminschleuder.de`** (production) and **`terminschleuder.online`** (testing).
+- **Pull-only GHCR images**: `ghcr.io/terminschleuder/{backend,backend-db,frontend,extractor}`
+  (`:latest` by default, or pinned CalVer tags in `.env`). All containers run **non-root**
+  (backend & extractor uid 1001; frontend unprivileged nginx `:8080`).
+- **Automatic HTTPS**: `caddy:2-alpine` obtains & renews Let's Encrypt certs automatically.
+- **Self-bootstrapping backend**: `ENTRYPOINT` waits for PostGIS, migrates, and runs
+  idempotent `bootstrap` (operator superuser from `DJANGO_SUPERUSER_*`, `ingestion` group,
+  2131-city gazetteer). Setting `LOAD_SAMPLE_DATA=True` (opt-in, testing/dev only) runs
+  idempotent `seed_demo` on startup where sample data wins on matching keys while
+  user-created data is never deleted.
+- **Environment mode (`APP_ENV`)**: defaults to `production` (`INFO` logging). Setting
+  `quality` or `development` switches backend/extractor logging to `DEBUG` and enables
+  verbose entrypoint, gunicorn access logs, and `deploy.sh` diagnostics.
+- **DB major pin**: `backend-db` is built `FROM postgres:18` — pin `DB_IMAGE_TAG` on live
+  servers before any Postgres major bump (dump/restore runbook in `deployment/docs/operations.md`).
+- **Release flow**: `develop` → `main` cuts automated CalVer releases (`YYYY.MINOR.0`),
+  publishes GHCR images (`<version>`, `latest`, `sha-<short>`), scans with Trivy, and
+  creates the GitHub Release.
+- **Never** `docker compose down -v` — that wipes `pgdata`, `media`, `extractor_state`, and
+  Caddy TLS certs. Use `down` (no `-v`).
 
 ---
 
@@ -552,34 +549,32 @@ docker compose exec web python manage.py seed_demo        # coherent sample data
 2. **Location-first.** PostGIS geography + a 2131-city gazetteer make "events near a city"
    a one-call, distance-annotated, nearest-first query — correct on the geodetic sphere,
    fast via a GiST index.
-3. **No GIS on the host.** Everything containerized; prod just pulls the image.
+3. **No GIS on the host.** Everything containerized; servers clone only `deployment` and pull GHCR images.
 4. **One user model, three auth mechanisms.** Humans, browsers, and service clients all
    funnel into one `User` with uniform groups/permissions.
-5. **Self-describing, read-only public API.** OpenAPI 3 is the contract; the demo client
-   generates types from it and is retargeted via a UI setting — one image, any backend.
+5. **Single-domain, self-describing platform.** Caddy unifies backend API/admin and the
+   official React frontend (with landing, imprint, and privacy pages) under `${DOMAIN}` —
+   one set of images for both `.online` testing and `.de` production.
 
 ---
 
 # Appendix — explore it yourself
 
 ```bash
-# 1. Start the stack
-./start.sh
-
-# 2. Seed the city gazetteer + sample data
+# Local dev (backend):
+cd backend && ./start.sh
 docker compose exec web python manage.py seed_cities
 docker compose exec web python manage.py seed_demo
 
-# 3. Try the public API
+# Try the public API:
 curl 'http://localhost:8000/api/events/?near_city=berlin-de'
 curl 'http://localhost:8000/api/cities/?search=berlin'
-
-# 4. Read the docs (self-describing)
 open http://localhost:8000/api/schema/swagger-ui/
 
-# 5. Run the demo client (own folder: ../frontend)
+# Remote server deployment (testing .online / prod .de):
+cd deployment && cp .env.example .env && ./deploy.sh
 ```
 
-**Further reading** (in `backend/docs/`):
-`architecture.md` · `data-model.md` · `api-reference.md` · `authentication.md` ·
-`geospatial.md` · `admin.md` · `user-manual.md`
+**Further reading**: `backend/docs/` (`architecture.md`, `data-model.md`, `api-reference.md`,
+`authentication.md`, `geospatial.md`, `admin.md`, `user-manual.md`) · `frontend/docs/` ·
+`extractor/docs/` · `deployment/docs/operations.md`
