@@ -471,7 +471,8 @@ public landing/legal pages and the complete read-only event discovery experience
 
 - **Stack**: Vite · React 19 · TypeScript · TanStack Query · Tailwind CSS (tristate Light/Dark/Auto) · react-leaflet ·
   zod · Vitest + React Testing Library + MSW.
-- **Public & legal pages**: project homepage / overview (`/` and `/about`), **Imprint /
+- **Public & legal pages**: project homepage / overview (`/` and `/about`, with direct
+  links to Events, Cities, API docs, and Backend / Admin `/admin/`), **Imprint /
   Impressum** (`/imprint`), and **Privacy Policy / Datenschutzerklärung** (`/privacy`).
 - **Discovery**: city catalog + search, proximity **by city** and **by coordinates**
   (`near_city` vs `lat/lon`), event-type / attendance / org / date filters, ordering,
@@ -524,7 +525,12 @@ cp .env.example .env             # set DOMAIN (terminschleuder.de or .online) + 
 - **Automatic HTTPS**: `caddy:2-alpine` obtains & renews Let's Encrypt certs automatically.
 - **Self-bootstrapping backend**: `ENTRYPOINT` waits for PostGIS, migrates, and runs
   idempotent `bootstrap` (operator superuser from `DJANGO_SUPERUSER_*`, `ingestion` group,
-  2131-city gazetteer — never demo data, never overwrites existing superuser).
+  2131-city gazetteer). Setting `LOAD_SAMPLE_DATA=True` (opt-in, testing/dev only) runs
+  idempotent `seed_demo` on startup where sample data wins on matching keys while
+  user-created data is never deleted.
+- **Environment mode (`APP_ENV`)**: defaults to `production` (`INFO` logging). Setting
+  `quality` or `development` switches backend/extractor logging to `DEBUG` and enables
+  verbose entrypoint, gunicorn access logs, and `deploy.sh` diagnostics.
 - **DB major pin**: `backend-db` is built `FROM postgres:18` — pin `DB_IMAGE_TAG` on live
   servers before any Postgres major bump (dump/restore runbook in `deployment/docs/operations.md`).
 - **Release flow**: `develop` → `main` cuts automated CalVer releases (`YYYY.MINOR.0`),
